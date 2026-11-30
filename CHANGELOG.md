@@ -1,6 +1,11 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v0.2.0] - 2026-11-30
+### :sparkles: New Features
+- [`dd92abb`](https://github.com/visibilityspots/dockerfile-paperclip-exporter/commit/dd92abb44c414cb1ad72998d31a13177a7d2b02c) - **metrics**: add paperclip_routine_last_run_failed *(commit by [@visibilityspots](https://github.com/visibilityspots))*
+
+
 ## [v0.1.1] - 2026-11-26
 ### :bug: Bug Fixes
 - [`27adde2`](https://github.com/visibilityspots/dockerfile-paperclip-exporter/commit/27adde2d0f28e9cba03302407095d18dac11ee81) - omit last_run_success for routines that never ran *(commit by [@visibilityspots](https://github.com/visibilityspots))*
@@ -12,3 +17,4 @@ All notable changes to this project will be documented in this file.
 
 [v0.1.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/60b4f3404776fde4ca8a156227ed4abbe9452209...v0.1.0
 [v0.1.1]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.1.0...v0.1.1
+[v0.2.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.1.1...v0.2.0
