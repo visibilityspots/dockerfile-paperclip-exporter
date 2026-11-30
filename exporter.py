@@ -214,6 +214,10 @@ def poll():
             if lr:  # a routine that never ran has no last run to judge
                 o.m("paperclip_routine_last_run_success", 1 if lr.get("status") == "completed" else 0,
                     lab, "1 when the routine's last run status is completed (issue_created is not)")
+                # issue_created is not a failure: the run made its task, which is still open.
+                # Alert on this one, not on last_run_success == 0.
+                o.m("paperclip_routine_last_run_failed", 1 if lr.get("status") == "failed" else 0,
+                    lab, "1 when the routine's last run status is failed")
 
     issues = fetch("issues", f"{C}/issues")
     if issues is not None:
