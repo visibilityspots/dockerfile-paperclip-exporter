@@ -28,6 +28,11 @@ http:
     status: 200
     body:
       - ok
+  http://127.0.0.1:9878/graph.json:
+    status: 200
+    body:
+      # no API key: no poll, so the empty graph
+      - '"nodes": []'
   http://127.0.0.1:9878/metrics:
     status: 200
     body:

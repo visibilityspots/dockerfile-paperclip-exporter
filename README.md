@@ -59,9 +59,11 @@ unreachable API or a revoked key shows up as `paperclip_up 0`, not as a dead exp
 | `PAPERCLIP_API` | | base url of the API, ending in `/api` (required) |
 | `PAPERCLIP_COMPANY_ID` | | uuid of the company to export (required) |
 | `PAPERCLIP_API_KEY` | | board API key (required) |
-| `METRICS_PORT` | `9878` | listen port for `/metrics` and `/healthz` |
+| `METRICS_PORT` | `9878` | listen port for `/metrics`, `/graph.json` and `/healthz` |
 | `POLL_INTERVAL` | `60` | seconds between two polls |
 | `HTTP_TIMEOUT` | `20` | timeout per API request in seconds |
+| `GRAPH_DONE_DAYS` | `30` | done and cancelled issues younger than this many days stay in `/graph.json` |
+| `GRAPH_USER_NAMES` | | display names for users in `/graph.json`, `id=Name,id2=Name2`; the viewer role cannot read them |
 
 When one of the required variables is empty (or the literal `<no value>` a consul-template
 render leaves for a missing key), the exporter does not poll and reports `paperclip_up 0`.
@@ -91,6 +93,9 @@ render leaves for a missing key), the exporter does not poll and reports `paperc
 | `paperclip_routine_last_run_success` | `routine`, `routine_id` | 1 when the last run reached `completed`; `issue_created` is not success. Absent until the routine's first run |
 | `paperclip_routine_last_run_failed` | `routine`, `routine_id` | 1 when the last run is `failed`; an open `issue_created` run is 0. Alert on this one. Absent until the routine's first run |
 | `paperclip_issues` | `status` | issues per status |
+| `paperclip_graph_build_success` | | 1 when this poll rebuilt `/graph.json`, 0 when the last good graph is served |
+| `paperclip_graph_nodes` | | nodes in `/graph.json` |
+| `paperclip_graph_edges` | | edges in `/graph.json` |
 
 Labels never carry free text: names are lowercased and stripped to `[a-z0-9_-]`, template
 parts like `{{date}}` are removed, ids are cut to 8 characters and error codes outside a
@@ -98,6 +103,26 @@ fixed list become `other`.
 
 Failed runs are a timestamp, not a counter. The exporter keeps no state, so a counter would
 count the whole run history again after every restart.
+
+### Graph
+
+`/graph.json` is the same poll as a graph, for a visual of the team: who works on what.
+
+```json
+{"generated": "2026-12-06T22:00:00+00:00", "done_days": 30,
+ "nodes": [{"id": "issue/<uuid>", "kind": "issue", "label": "VIS-12 title", "status": "todo", "identifier": "VIS-12"}],
+ "edges": [{"from": "issue/<uuid>", "to": "agent/<uuid>", "kind": "assigned"}]}
+```
+
+Node kinds: `agent`, `issue`, `routine`, `project`, `user`. Edge kinds: `assigned` (issue to
+agent or user), `parent` (issue to parent issue), `project`, `runs` (routine to agent),
+`reports_to` (agent to agent), `lead` (project to agent). Edges only point at nodes in the graph.
+
+Unlike the metrics, this file carries free text: issue identifiers and titles, agent, routine
+and project names. Never descriptions or comments. Open issues are always in it; done and
+cancelled ones only for `GRAPH_DONE_DAYS`. Anyone who can reach the port can read it, so keep
+the port as private as the board itself. Before the first poll, or without an API key, it is
+an empty graph (`"nodes": []`). A failed build keeps serving the last good graph.
 
 ## build
 

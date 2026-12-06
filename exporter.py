@@ -15,6 +15,11 @@ Design notes:
   sanitised name, error codes are whitelisted, routines by id prefix.
 - Failed runs are exported as "last failure timestamp per error code", not as a
   counter: the exporter keeps no state, and a restart would re-count history.
+- /graph.json is the one place with free text: the same poll also builds a graph of
+  agents, issues (identifier + title, never descriptions or comments), routines,
+  projects and users, with the edges between them. Open issues are in it, plus done
+  and cancelled ones of the last GRAPH_DONE_DAYS days. A graph problem never touches
+  /metrics or paperclip_up: a failed build keeps the last good graph.
 """
 
 import json
@@ -26,7 +31,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 API = os.environ.get("PAPERCLIP_API", "").rstrip("/")
@@ -35,6 +40,12 @@ KEY = os.environ.get("PAPERCLIP_API_KEY", "")
 PORT = int(os.environ.get("METRICS_PORT", "9878"))
 INTERVAL = int(os.environ.get("POLL_INTERVAL", "60"))
 TIMEOUT = int(os.environ.get("HTTP_TIMEOUT", "20"))
+GRAPH_DONE_DAYS = int(os.environ.get("GRAPH_DONE_DAYS", "30"))
+# Users have no name the viewer role may read (/members is 403): map ids to names
+# here, "id=Name,id2=Name2". An unmapped user is shown as "user <id prefix>".
+USER_NAMES = dict(
+    part.split("=", 1) for part in os.environ.get("GRAPH_USER_NAMES", "").split(",") if "=" in part
+)
 RUN_ROW_LIMIT = 1000  # the API returns at most this many runs without a time filter
 
 ERROR_CODES = {
@@ -53,6 +64,7 @@ _snapshot = "# no poll completed yet\n"
 _lock = threading.Lock()
 _poll_errors = {}  # endpoint -> count (monotone for the process lifetime)
 _last_success = 0.0
+_graph = json.dumps({"generated": None, "nodes": [], "edges": []}).encode()
 
 
 def bad_config():
@@ -139,6 +151,7 @@ def poll():
             "1 when /api/health reports status ok")
 
     agents = fetch("agents", f"{C}/agents")
+    raw = {"agents": agents}
     in_use = set()
     if agents is not None:
         for a in as_list(agents):
@@ -199,6 +212,7 @@ def poll():
                 "finishedAt of the latest succeeded or failed run")
 
     routines = fetch("routines", f"{C}/routines")
+    raw["routines"] = routines
     if routines is not None:
         rlist = as_list(routines)
         o.m("paperclip_routines", len(rlist), None, "Number of routines")
@@ -220,6 +234,7 @@ def poll():
                     lab, "1 when the routine's last run status is failed")
 
     issues = fetch("issues", f"{C}/issues")
+    raw["issues"] = issues
     if issues is not None:
         counts = {s: 0 for s in ISSUE_STATUSES}
         for i in as_list(issues):
@@ -228,7 +243,111 @@ def poll():
         for st, n in counts.items():
             o.m("paperclip_issues", n, {"status": st}, "Issues per status")
 
+    graph_ok = 0
+    if agents is not None and issues is not None:
+        # Graph-only endpoint: its failure must not flip paperclip_up.
+        try:
+            raw["projects"] = get(f"{C}/projects")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            print(f"graph: projects failed: {type(e).__name__}: {e}", flush=True)
+            raw["projects"] = None
+        try:
+            nodes, edges = build_graph(raw)
+            publish_graph(nodes, edges)
+            graph_ok = 1
+            o.m("paperclip_graph_nodes", len(nodes), None, "Nodes in /graph.json")
+            o.m("paperclip_graph_edges", len(edges), None, "Edges in /graph.json")
+        except Exception as e:  # keep the last good graph
+            print(f"graph build failed: {type(e).__name__}: {e}", flush=True)
+    o.m("paperclip_graph_build_success", graph_ok, None,
+        "1 when this poll rebuilt /graph.json (0 = the last good graph is served)")
+
     return o, ok
+
+
+def text(value, maxlen=80):
+    """One-line display text for /graph.json (not a label: no sanitising beyond that)."""
+    value = re.sub(r"\s+", " ", str(value or "")).strip()
+    return value if len(value) <= maxlen else value[: maxlen - 1] + "\u2026"
+
+
+def build_graph(raw):
+    """Nodes and edges from the raw API lists. Node ids are "<kind>/<uuid>"."""
+    nodes, edges = {}, []
+    cutoff = time.time() - GRAPH_DONE_DAYS * 86400
+
+    def node(kind, id_, label, status=None, **extra):
+        nid = f"{kind}/{id_}"
+        nodes[nid] = {"id": nid, "kind": kind, "label": label, "status": status, **extra}
+        return nid
+
+    def edge(a, b, kind):
+        if a and b:
+            edges.append({"from": a, "to": b, "kind": kind})
+
+    for a in as_list(raw.get("agents")):
+        st = "paused" if a.get("pausedAt") else (
+            "error" if (a.get("errorReason") or a.get("lifecycleError")) else a.get("status"))
+        node("agent", a["id"], text(a.get("name"), 40), text(st, 20), role=text(a.get("role"), 30))
+    for p in as_list(raw.get("projects")):
+        if p.get("archivedAt"):
+            continue
+        node("project", p["id"], text(p.get("name"), 60), text(p.get("status"), 20))
+    for r in as_list(raw.get("routines")):
+        node("routine", r["id"], text(re.sub(r"\{\{.*?\}\}", "", r.get("title") or "")),
+             text(r.get("status"), 20))
+
+    kept = []
+    for i in as_list(raw.get("issues")):
+        st = i.get("status")
+        if i.get("hiddenAt"):
+            continue
+        if st in ("done", "cancelled"):
+            t = ts(i.get("completedAt")) or ts(i.get("cancelledAt")) or ts(i.get("updatedAt"))
+            if not t or t < cutoff:
+                continue
+        node("issue", i["id"], text(f'{i.get("identifier", "")} {i.get("title", "")}'),
+             text(st, 20), identifier=text(i.get("identifier"), 20))
+        kept.append(i)
+
+    def ref(kind, id_):
+        nid = f"{kind}/{id_}"
+        return nid if id_ and nid in nodes else None
+
+    def user(id_):
+        if not id_:
+            return None
+        nid = f"user/{id_}"
+        if nid not in nodes:
+            node("user", id_, text(USER_NAMES.get(id_, f"user {str(id_)[:8]}"), 40))
+        return nid
+
+    for i in kept:
+        me = f"issue/{i['id']}"
+        edge(me, ref("agent", i.get("assigneeAgentId")) or user(i.get("assigneeUserId")), "assigned")
+        edge(me, ref("issue", i.get("parentId")), "parent")
+        edge(me, ref("project", i.get("projectId")), "project")
+    for r in as_list(raw.get("routines")):
+        me = f"routine/{r['id']}"
+        edge(me, ref("agent", r.get("assigneeAgentId")), "runs")
+        edge(me, ref("project", r.get("projectId")), "project")
+    for a in as_list(raw.get("agents")):
+        edge(f"agent/{a['id']}", ref("agent", a.get("reportsTo")), "reports_to")
+    for p in as_list(raw.get("projects")):
+        edge(ref("project", p.get("id")), ref("agent", p.get("leadAgentId")), "lead")
+    return list(nodes.values()), edges
+
+
+def publish_graph(nodes, edges):
+    global _graph
+    body = json.dumps({
+        "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "done_days": GRAPH_DONE_DAYS,
+        "nodes": nodes,
+        "edges": edges,
+    }, ensure_ascii=False).encode()
+    with _lock:
+        _graph = body
 
 
 def loop():
@@ -265,6 +384,10 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 body = _snapshot.encode()
             ctype = "text/plain; version=0.0.4; charset=utf-8"
+        elif self.path == "/graph.json":
+            with _lock:
+                body = _graph
+            ctype = "application/json; charset=utf-8"
         elif self.path == "/healthz":
             body, ctype = b"ok\n", "text/plain"
         else:
