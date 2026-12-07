@@ -28,6 +28,10 @@ http:
     status: 200
     body:
       - ok
+  http://127.0.0.1:9878/runs.json:
+    status: 200
+    body:
+      - '"runs": []'
   http://127.0.0.1:9878/graph.json:
     status: 200
     body:

@@ -59,10 +59,11 @@ unreachable API or a revoked key shows up as `paperclip_up 0`, not as a dead exp
 | `PAPERCLIP_API` | | base url of the API, ending in `/api` (required) |
 | `PAPERCLIP_COMPANY_ID` | | uuid of the company to export (required) |
 | `PAPERCLIP_API_KEY` | | board API key (required) |
-| `METRICS_PORT` | `9878` | listen port for `/metrics`, `/graph.json` and `/healthz` |
+| `METRICS_PORT` | `9878` | listen port for `/metrics`, `/graph.json`, `/runs.json` and `/healthz` |
 | `POLL_INTERVAL` | `60` | seconds between two polls |
 | `HTTP_TIMEOUT` | `20` | timeout per API request in seconds |
 | `GRAPH_DONE_DAYS` | `30` | done and cancelled issues younger than this many days stay in `/graph.json` |
+| `RUNS_WINDOW_MINUTES` | `60` | finished runs younger than this stay in `/runs.json` |
 | `GRAPH_USER_NAMES` | | display names for users in `/graph.json`, `id=Name,id2=Name2`; the viewer role cannot read them |
 
 When one of the required variables is empty (or the literal `<no value>` a consul-template
@@ -96,6 +97,8 @@ render leaves for a missing key), the exporter does not poll and reports `paperc
 | `paperclip_graph_build_success` | | 1 when this poll rebuilt `/graph.json`, 0 when the last good graph is served |
 | `paperclip_graph_nodes` | | nodes in `/graph.json` |
 | `paperclip_graph_edges` | | edges in `/graph.json` |
+| `paperclip_runs_build_success` | | 1 when this poll rebuilt `/runs.json` |
+| `paperclip_live_runs` | | runs in `/runs.json` |
 
 Labels never carry free text: names are lowercased and stripped to `[a-z0-9_-]`, template
 parts like `{{date}}` are removed, ids are cut to 8 characters and error codes outside a
@@ -123,6 +126,25 @@ and project names. Never descriptions or comments. Open issues are always in it;
 cancelled ones only for `GRAPH_DONE_DAYS`. Anyone who can reach the port can read it, so keep
 the port as private as the board itself. Before the first poll, or without an API key, it is
 an empty graph (`"nodes": []`). A failed build keeps serving the last good graph.
+
+### Live runs
+
+`/runs.json` lists the heartbeat runs of the last `RUNS_WINDOW_MINUTES`, plus every queued or
+running one, newest first, for a live view of what the agents are doing. Same 60 s poll.
+
+```json
+{"generated": "...", "window_minutes": 60,
+ "runs": [{"id": "<uuid>", "agent_id": "<uuid>", "agent": "Nomad engineer",
+           "issue_id": "<uuid>", "issue": "VIS-12", "issue_label": "VIS-12 title",
+           "status": "succeeded", "source": "assignment", "liveness": "advanced", "error_code": null,
+           "created": "...", "started": "...", "finished": "...", "last_output": "...",
+           "model": "...", "input_tokens": 78931, "output_tokens": 3957, "cached_tokens": 875670,
+           "cost_usd": 0.44, "billing": "subscription_included"}]}
+```
+
+Never the run's output (`stdoutExcerpt`, `stderrExcerpt`, `resultJson`): that is whatever an
+agent printed. With `billing: subscription_included` the cost is Paperclip's computed list
+price, not an invoice.
 
 ## build
 

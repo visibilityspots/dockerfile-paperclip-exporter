@@ -20,6 +20,9 @@ Design notes:
   projects and users, with the edges between them. Open issues are in it, plus done
   and cancelled ones of the last GRAPH_DONE_DAYS days. A graph problem never touches
   /metrics or paperclip_up: a failed build keeps the last good graph.
+- /runs.json lists the heartbeat runs of the last RUNS_WINDOW_MINUTES (plus every
+  queued or running one) for a live view: agent, issue, status, times, tokens, cost.
+  Never the run's output (stdoutExcerpt and the like): that is free text an agent prints.
 """
 
 import json
@@ -46,6 +49,7 @@ GRAPH_DONE_DAYS = int(os.environ.get("GRAPH_DONE_DAYS", "30"))
 USER_NAMES = dict(
     part.split("=", 1) for part in os.environ.get("GRAPH_USER_NAMES", "").split(",") if "=" in part
 )
+RUNS_WINDOW_MINUTES = int(os.environ.get("RUNS_WINDOW_MINUTES", "60"))
 RUN_ROW_LIMIT = 1000  # the API returns at most this many runs without a time filter
 
 ERROR_CODES = {
@@ -65,6 +69,7 @@ _lock = threading.Lock()
 _poll_errors = {}  # endpoint -> count (monotone for the process lifetime)
 _last_success = 0.0
 _graph = json.dumps({"generated": None, "nodes": [], "edges": []}).encode()
+_runs = json.dumps({"generated": None, "runs": []}).encode()
 
 
 def bad_config():
@@ -186,6 +191,7 @@ def poll():
     runs = fetch("heartbeat_runs", f"{C}/heartbeat-runs?limit={RUN_ROW_LIMIT}")
     if runs is not None:
         rows = as_list(runs)
+        raw["runs"] = rows
         counts = {s: 0 for s in RUN_STATUSES}
         last_fail = {}
         last_finish = None
@@ -261,6 +267,18 @@ def poll():
             print(f"graph build failed: {type(e).__name__}: {e}", flush=True)
     o.m("paperclip_graph_build_success", graph_ok, None,
         "1 when this poll rebuilt /graph.json (0 = the last good graph is served)")
+
+    runs_ok = 0
+    if raw.get("runs") is not None:
+        try:
+            live = build_runs(raw)
+            publish_runs(live)
+            runs_ok = 1
+            o.m("paperclip_live_runs", len(live), None, "Runs in /runs.json")
+        except Exception as e:  # keep the last good list
+            print(f"runs build failed: {type(e).__name__}: {e}", flush=True)
+    o.m("paperclip_runs_build_success", runs_ok, None,
+        "1 when this poll rebuilt /runs.json (0 = the last good list is served)")
 
     return o, ok
 
@@ -338,6 +356,68 @@ def build_graph(raw):
     return list(nodes.values()), edges
 
 
+def build_runs(raw):
+    """Runs of the last RUNS_WINDOW_MINUTES plus all queued/running ones, newest first."""
+    agents = {a["id"]: text(a.get("name"), 40) for a in as_list(raw.get("agents"))}
+    issues = {i["id"]: (text(i.get("identifier"), 20), text(f'{i.get("identifier", "")} {i.get("title", "")}'))
+              for i in as_list(raw.get("issues"))}
+    cutoff = time.time() - RUNS_WINDOW_MINUTES * 60
+    out = []
+    for r in raw.get("runs") or []:
+        st = r.get("status")
+        times = [ts(r.get(k)) for k in ("createdAt", "startedAt", "finishedAt", "lastOutputAt")]
+        latest = max((t for t in times if t), default=None)
+        if st not in ("queued", "running") and (not latest or latest < cutoff):
+            continue
+        ident, label = issues.get(r.get("issueId"), (None, None))
+        usage = r.get("usageJson") if isinstance(r.get("usageJson"), dict) else {}
+        out.append({
+            "id": r.get("id"),
+            "agent_id": r.get("agentId"),
+            "agent": agents.get(r.get("agentId"), f'agent {str(r.get("agentId"))[:8]}'),
+            "issue_id": r.get("issueId"),
+            "issue": ident,
+            "issue_label": label,
+            "status": text(st, 20),
+            "source": text(r.get("invocationSource"), 20),
+            "liveness": text(r.get("livenessState"), 20) or None,
+            "error_code": text(r.get("errorCode"), 30) or None,
+            "created": r.get("createdAt"),
+            "started": r.get("startedAt"),
+            "finished": r.get("finishedAt"),
+            "last_output": r.get("lastOutputAt"),
+            "model": text(usage.get("model"), 40) or None,
+            "input_tokens": num(r.get("inputTokens")),
+            "output_tokens": num(r.get("outputTokens")),
+            "cached_tokens": num(r.get("cachedInputTokens")),
+            # subscription_included: a computed list price, not an invoice
+            "cost_usd": num(r.get("costUsd")),
+            "billing": text(usage.get("billingType"), 30) or None,
+        })
+    out.sort(key=lambda x: x.get("created") or "", reverse=True)
+    return out
+
+
+def num(value):
+    """API numbers arrive as strings ("78931", "0.44"); None stays None."""
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(f) if f.is_integer() else f
+
+
+def publish_runs(live):
+    global _runs
+    body = json.dumps({
+        "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "window_minutes": RUNS_WINDOW_MINUTES,
+        "runs": live,
+    }, ensure_ascii=False).encode()
+    with _lock:
+        _runs = body
+
+
 def publish_graph(nodes, edges):
     global _graph
     body = json.dumps({
@@ -384,6 +464,10 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 body = _snapshot.encode()
             ctype = "text/plain; version=0.0.4; charset=utf-8"
+        elif self.path == "/runs.json":
+            with _lock:
+                body = _runs
+            ctype = "application/json; charset=utf-8"
         elif self.path == "/graph.json":
             with _lock:
                 body = _graph
