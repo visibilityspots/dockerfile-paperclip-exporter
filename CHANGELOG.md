@@ -1,6 +1,11 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v0.4.0] - 2026-12-07
+### :sparkles: New Features
+- [`c3495e1`](https://github.com/visibilityspots/dockerfile-paperclip-exporter/commit/c3495e1ddfac31f65c7b46883ff3ae62fd9fa555) - **runs**: live run list on /runs.json *(commit by [@visibilityspots](https://github.com/visibilityspots))*
+
+
 ## [v0.3.0] - 2026-12-06
 ### :sparkles: New Features
 - [`3bebfd7`](https://github.com/visibilityspots/dockerfile-paperclip-exporter/commit/3bebfd704b1605d4a370400290809393c4dd807d) - **graph**: serve the team as a graph on /graph.json *(commit by [@visibilityspots](https://github.com/visibilityspots))*
@@ -24,3 +29,4 @@ All notable changes to this project will be documented in this file.
 [v0.1.1]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.1.0...v0.1.1
 [v0.2.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.1.1...v0.2.0
 [v0.3.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.2.0...v0.3.0
+[v0.4.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.3.0...v0.4.0
