@@ -18,6 +18,73 @@ command:
     exit-status: 0
     stdout:
       - "10001"
+  # The test container has no API key, so the running exporter never polls. This runs one
+  # poll against a stub API, so a base image bump also tests the fetch and parse code.
+  # No double opening braces in here: goss reads this file as a Go template.
+  poll-stub-api:
+    exec: |
+      cd /opt/paperclip-exporter && python3 -B - <<'EOF'
+      import json, threading
+      from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+      import exporter
+
+      T = "2026-01-01T00:00:00.000Z"
+      data = {
+          "/health": {"status": "ok", "version": "1.0"},
+          "/companies/t/agents": [{"id": "a1", "name": "Dev", "status": "idle", "lastHeartbeatAt": T,
+                                   "runtimeConfig": {"aiConnection": {"connectionId": "c1"} } }],
+          "/companies/t/ai-connections": {"connections": [{"id": "c1", "provider": "p", "status": "connected"}]},
+          "/companies/t/heartbeat-runs?limit=1000": [
+              {"id": "r1", "status": "failed", "errorCode": "timeout", "createdAt": T, "finishedAt": T},
+              {"id": "r2", "status": "running", "agentId": "a1", "issueId": "i1", "createdAt": T,
+               "inputTokens": "5", "costUsd": "0.5"}],
+          "/companies/t/routines": [{"id": "o1", "title": "r", "status": "active",
+                                     "assigneeAgentId": "a1", "lastRun": {"status": "completed", "completedAt": T} }],
+          "/companies/t/issues": [{"id": "i1", "identifier": "X-1", "title": "t", "status": "todo",
+                                   "assigneeAgentId": "a1", "projectId": "p1"}],
+          "/companies/t/projects": [{"id": "p1", "name": "p", "leadAgentId": "a1"}],
+      }
+
+      class Stub(BaseHTTPRequestHandler):
+          def do_GET(self):
+              if self.headers["Authorization"] != "Bearer " + "k" or self.path not in data:
+                  self.send_error(400)
+                  return
+              body = json.dumps(data[self.path]).encode()
+              self.send_response(200)
+              self.send_header("Content-Length", str(len(body)))
+              self.end_headers()
+              self.wfile.write(body)
+
+          def log_message(self, *args):
+              pass
+
+      srv = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      exporter.API = "http://127.0.0.1:%d" % srv.server_port
+      exporter.COMPANY, exporter.KEY = "t", "k"
+      out, ok = exporter.poll()
+      assert ok, exporter._poll_errors
+      for line in (
+          'paperclip_agent_last_heartbeat_timestamp_seconds{agent="dev",agent_id="a1"} 1767225600.0',
+          'paperclip_ai_connection_connected{connection="c1",provider="p",status="connected",in_use="true"} 1',
+          'paperclip_run_last_failure_timestamp_seconds{error_code="timeout"} 1767225600.0',
+          'paperclip_routine_last_run_success{routine="r",routine_id="o1"} 1',
+          'paperclip_issues{status="todo"} 1',
+          "paperclip_graph_nodes 4",
+          "paperclip_graph_edges 4",
+          "paperclip_graph_build_success 1",
+          "paperclip_runs_build_success 1",
+      ):
+          assert line in out.lines, (line, out.lines)
+      runs = json.loads(exporter._runs)["runs"]
+      assert [(r["id"], r["agent"], r["issue"], r["input_tokens"], r["cost_usd"]) for r in runs] == [
+          ("r2", "Dev", "X-1", 5, 0.5)], runs
+      print("poll-stub-api passed")
+      EOF
+    exit-status: 0
+    stdout:
+      - poll-stub-api passed
 
 port:
   tcp:9878:
