@@ -94,6 +94,7 @@ render leaves for a missing key), the exporter does not poll and reports `paperc
 | `paperclip_routine_last_run_success` | `routine`, `routine_id` | 1 when the last run reached `completed`; `issue_created` is not success. Absent until the routine's first run |
 | `paperclip_routine_last_run_failed` | `routine`, `routine_id` | 1 when the last run is `failed`; an open `issue_created` run is 0. Alert on this one. Absent until the routine's first run |
 | `paperclip_issues` | `status` | issues per status |
+| `paperclip_issues_assigned_to_user` | `status` | issues per status that are assigned to a user, not to an agent: they wait for a person |
 | `paperclip_graph_build_success` | | 1 when this poll rebuilt `/graph.json`, 0 when the last good graph is served |
 | `paperclip_graph_nodes` | | nodes in `/graph.json` |
 | `paperclip_graph_edges` | | edges in `/graph.json` |

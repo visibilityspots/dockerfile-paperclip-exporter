@@ -243,11 +243,18 @@ def poll():
     raw["issues"] = issues
     if issues is not None:
         counts = {s: 0 for s in ISSUE_STATUSES}
+        # Assigned to a person instead of an agent: these wait until somebody acts.
+        people = {s: 0 for s in ISSUE_STATUSES}
         for i in as_list(issues):
             st = clean(i.get("status"), 20)
             counts[st] = counts.get(st, 0) + 1
+            if i.get("assigneeUserId"):
+                people[st] = people.get(st, 0) + 1
         for st, n in counts.items():
             o.m("paperclip_issues", n, {"status": st}, "Issues per status")
+        for st, n in people.items():
+            o.m("paperclip_issues_assigned_to_user", n, {"status": st},
+                "Issues per status that are assigned to a user, not to an agent")
 
     graph_ok = 0
     if agents is not None and issues is not None:
