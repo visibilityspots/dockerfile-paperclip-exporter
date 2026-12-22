@@ -1,6 +1,11 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v0.6.0] - 2026-12-22
+### :construction_worker: Build System
+- [`2f86af3`](https://github.com/visibilityspots/dockerfile-paperclip-exporter/commit/2f86af374ad827d4ee80fbaeeac5c61048eccdb4) - **deps**: bump python from 3.13.18-alpine3.24 to 3.15.3-alpine3.24 *(PR [#2](https://github.com/visibilityspots/dockerfile-paperclip-exporter/pull/2) by [@dependabot[bot]](https://github.com/apps/dependabot))*
+
+
 ## [v0.5.0] - 2026-12-22
 ### :sparkles: New Features
 - [`b79ee9b`](https://github.com/visibilityspots/dockerfile-paperclip-exporter/commit/b79ee9bc13906bd0989bf1ed5c6f80652542a7df) - **issues**: count the issues assigned to a user *(commit by [@visibilityspots](https://github.com/visibilityspots))*
@@ -39,3 +44,4 @@ All notable changes to this project will be documented in this file.
 [v0.3.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.2.0...v0.3.0
 [v0.4.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.3.0...v0.4.0
 [v0.5.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.4.0...v0.5.0
+[v0.6.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.5.0...v0.6.0
