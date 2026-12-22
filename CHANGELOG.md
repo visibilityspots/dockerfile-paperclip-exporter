@@ -1,6 +1,14 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v0.5.0] - 2026-12-22
+### :sparkles: New Features
+- [`b79ee9b`](https://github.com/visibilityspots/dockerfile-paperclip-exporter/commit/b79ee9bc13906bd0989bf1ed5c6f80652542a7df) - **issues**: count the issues assigned to a user *(commit by [@visibilityspots](https://github.com/visibilityspots))*
+
+### :wrench: Chores
+- [`70ab827`](https://github.com/visibilityspots/dockerfile-paperclip-exporter/commit/70ab827c90c87731df56ce8c188aa52dd18eed87) - ignore python bytecode *(commit by [@visibilityspots](https://github.com/visibilityspots))*
+
+
 ## [v0.4.0] - 2026-12-07
 ### :sparkles: New Features
 - [`c3495e1`](https://github.com/visibilityspots/dockerfile-paperclip-exporter/commit/c3495e1ddfac31f65c7b46883ff3ae62fd9fa555) - **runs**: live run list on /runs.json *(commit by [@visibilityspots](https://github.com/visibilityspots))*
@@ -30,3 +38,4 @@ All notable changes to this project will be documented in this file.
 [v0.2.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.1.1...v0.2.0
 [v0.3.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.2.0...v0.3.0
 [v0.4.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.3.0...v0.4.0
+[v0.5.0]: https://github.com/visibilityspots/dockerfile-paperclip-exporter/compare/v0.4.0...v0.5.0
